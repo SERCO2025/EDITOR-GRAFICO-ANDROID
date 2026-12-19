@@ -18,16 +18,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Divider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -156,7 +154,13 @@ private fun EditorHome(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text("Capas (${layers.size})", style = MaterialTheme.typography.titleMedium)
+            Column {
+                Text("Capas (${layers.size})", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "${layers.count { it.isSelected }} seleccionada(s)",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
             TextButton(onClick = { panelExpanded = !panelExpanded }) {
                 Text(if (panelExpanded) "Plegar" else "Desplegar")
             }
@@ -166,17 +170,22 @@ private fun EditorHome(
             if (layers.isEmpty()) {
                 Text("Las capas del documento aparecerán aquí.")
             } else {
-                LazyColumn(modifier = Modifier.height(112.dp)) {
+                LazyColumn(modifier = Modifier.height(132.dp)) {
                     items(layers, key = { it.id }) { layer ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 5.dp),
+                                .padding(vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                if (layer.isSelected) "☑" else "☐",
-                                modifier = Modifier.width(32.dp)
+                            Checkbox(
+                                checked = layer.isSelected,
+                                onCheckedChange = { checked ->
+                                    val index = layers.indexOfFirst { it.id == layer.id }
+                                    if (index >= 0) {
+                                        layers[index] = layers[index].copy(isSelected = checked)
+                                    }
+                                }
                             )
                             Column {
                                 Text(layer.name)
