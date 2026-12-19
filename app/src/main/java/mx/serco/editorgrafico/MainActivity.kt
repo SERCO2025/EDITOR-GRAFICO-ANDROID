@@ -1,5 +1,6 @@
 package mx.serco.editorgrafico
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
@@ -18,7 +19,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
@@ -40,14 +40,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 
-private data class EditorLayer(
-    val id: Long,
-    val name: String,
-    val width: Int,
-    val height: Int,
-    val isSelected: Boolean = false
-)
-
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -67,11 +59,12 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun EditorHome(
-    loadBitmap: (Uri) -> android.graphics.Bitmap?
+    loadBitmap: (Uri) -> Bitmap?
 ) {
-    var bitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var bitmap by remember { mutableStateOf<Bitmap?>(null) }
     var panelExpanded by remember { mutableStateOf(true) }
-    val layers = remember { mutableStateListOf<EditorLayer>() }
+    val layers = remember { mutableStateListOf<RasterLayer>() }
+    var documentRevision by remember { mutableStateOf(0) }
 
     val imagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -82,16 +75,30 @@ private fun EditorHome(
                 bitmap = loaded
                 layers.clear()
                 layers.add(
-                    EditorLayer(
+                    RasterLayer(
                         id = System.currentTimeMillis(),
                         name = "Imagen original",
-                        width = loaded.width,
-                        height = loaded.height,
-                        isSelected = true
+                        bitmap = loaded,
+                        selected = true
                     )
                 )
+                documentRevision++
             }
         }
+    }
+
+    val document = remember(bitmap, layers.toList(), documentRevision) {
+        bitmap?.let { source ->
+            EditorDocument(
+                width = source.width,
+                height = source.height,
+                initialLayers = layers.toList()
+            )
+        }
+    }
+
+    val composite = remember(document, documentRevision) {
+        document?.renderComposite()
     }
 
     Column(
@@ -107,7 +114,7 @@ private fun EditorHome(
         ) {
             Column {
                 Text("Editor gráfico", style = MaterialTheme.typography.titleLarge)
-                Text("Prototipo V0.1", style = MaterialTheme.typography.bodySmall)
+                Text("Prototipo V0.2 · Capas raster", style = MaterialTheme.typography.bodySmall)
             }
             Button(onClick = { imagePicker.launch("image/*") }) {
                 Text("Abrir imagen")
@@ -124,11 +131,11 @@ private fun EditorHome(
                     .padding(8.dp),
                 contentAlignment = Alignment.Center
             ) {
-                val currentBitmap = bitmap
-                if (currentBitmap != null) {
+                val preview = composite
+                if (preview != null) {
                     Image(
-                        bitmap = currentBitmap.asImageBitmap(),
-                        contentDescription = "Imagen abierta en el lienzo",
+                        bitmap = preview.asImageBitmap(),
+                        contentDescription = "Composición de las capas del documento",
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Fit
                     )
@@ -142,7 +149,7 @@ private fun EditorHome(
 
         bitmap?.let {
             Text(
-                "Tamaño: ${it.width} × ${it.height} px",
+                "Lienzo: ${it.width} × ${it.height} px",
                 style = MaterialTheme.typography.bodyMedium
             )
         } ?: Text("Lienzo sin imagen", style = MaterialTheme.typography.bodyMedium)
@@ -157,7 +164,7 @@ private fun EditorHome(
             Column {
                 Text("Capas (${layers.size})", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "${layers.count { it.isSelected }} seleccionada(s)",
+                    "${layers.count { it.selected }} seleccionada(s)",
                     style = MaterialTheme.typography.bodySmall
                 )
             }
@@ -170,6 +177,41 @@ private fun EditorHome(
             if (layers.isEmpty()) {
                 Text("Las capas del documento aparecerán aquí.")
             } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TextButton(onClick = {
+                        val editorDocument = document ?: return@TextButton
+                        editorDocument.selectAll(true)
+                        layers.clear()
+                        layers.addAll(editorDocument.layers)
+                        documentRevision++
+                    }) {
+                        Text("Seleccionar todas")
+                    }
+                    TextButton(onClick = {
+                        val editorDocument = document ?: return@TextButton
+                        editorDocument.selectAll(false)
+                        layers.clear()
+                        layers.addAll(editorDocument.layers)
+                        documentRevision++
+                    }) {
+                        Text("Deseleccionar")
+                    }
+                    TextButton(onClick = {
+                        val editorDocument = document ?: return@TextButton
+                        val copies = editorDocument.duplicateSelected()
+                        if (copies.isNotEmpty()) {
+                            layers.clear()
+                            layers.addAll(editorDocument.layers)
+                            documentRevision++
+                        }
+                    }, enabled = layers.any { it.selected }) {
+                        Text("Duplicar")
+                    }
+                }
+
                 LazyColumn(modifier = Modifier.height(132.dp)) {
                     items(layers, key = { it.id }) { layer ->
                         Row(
@@ -179,12 +221,13 @@ private fun EditorHome(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Checkbox(
-                                checked = layer.isSelected,
+                                checked = layer.selected,
                                 onCheckedChange = { checked ->
-                                    val index = layers.indexOfFirst { it.id == layer.id }
-                                    if (index >= 0) {
-                                        layers[index] = layers[index].copy(isSelected = checked)
-                                    }
+                                    val editorDocument = document ?: return@Checkbox
+                                    editorDocument.setSelected(layer.id, checked)
+                                    layers.clear()
+                                    layers.addAll(editorDocument.layers)
+                                    documentRevision++
                                 }
                             )
                             Column {
