@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
@@ -36,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
@@ -128,7 +130,39 @@ private fun EditorHome(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .padding(8.dp),
+                    .padding(8.dp)
+                    .pointerInput(documentRevision, bitmap) {
+                        var dragX = 0f
+                        var dragY = 0f
+                        detectDragGestures(
+                            onDragStart = {
+                                dragX = 0f
+                                dragY = 0f
+                            },
+                            onDrag = { change, dragAmount ->
+                                change.consume()
+                                dragX += dragAmount.x
+                                dragY += dragAmount.y
+                            },
+                            onDragEnd = {
+                                val activeDocument = document
+                                val source = bitmap
+                                if (activeDocument != null && source != null &&
+                                    activeDocument.selectedLayers().isNotEmpty()
+                                ) {
+                                    val scaleX = size.width.toFloat() / source.width.toFloat()
+                                    val scaleY = size.height.toFloat() / source.height.toFloat()
+                                    val scale = minOf(scaleX, scaleY)
+                                    if (scale > 0f && scale.isFinite()) {
+                                        activeDocument.moveSelected(dragX / scale, dragY / scale)
+                                        layers.clear()
+                                        layers.addAll(activeDocument.layers)
+                                        documentRevision++
+                                    }
+                                }
+                            }
+                        )
+                    },
                 contentAlignment = Alignment.Center
             ) {
                 val preview = composite
