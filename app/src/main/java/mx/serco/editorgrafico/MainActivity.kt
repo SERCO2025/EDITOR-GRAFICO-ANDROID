@@ -78,6 +78,8 @@ private fun EditorHome(
     var scaleY by remember { mutableStateOf(1f) }
     var scaleXPercentText by remember { mutableStateOf("100") }
     var scaleYPercentText by remember { mutableStateOf("100") }
+    var flipHorizontal by remember { mutableStateOf(false) }
+    var flipVertical by remember { mutableStateOf(false) }
 
     val imagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -93,6 +95,8 @@ private fun EditorHome(
                 scaleY = 1f
                 scaleXPercentText = "100"
                 scaleYPercentText = "100"
+                flipHorizontal = false
+                flipVertical = false
                 layers.clear()
                 layers.add(
                     RasterLayer(
@@ -317,7 +321,9 @@ private fun EditorHome(
                             scaleY = 1f
                             scaleXPercentText = "100"
                             scaleYPercentText = "100"
-                            transformPreview = session.previewScale(scaleX, scaleY)
+                            flipHorizontal = false
+                            flipVertical = false
+                            transformPreview = session.previewTransform(scaleX, scaleY, false, false)
                         }
                     ) {
                         Text("Transformar")
@@ -342,7 +348,7 @@ private fun EditorHome(
                                         val percent = numericInput.toIntOrNull()
                                         if (percent != null && percent in 10..300) {
                                             scaleX = percent / 100f
-                                            transformPreview = session.previewScale(scaleX, scaleY)
+                                            transformPreview = session.previewTransform(scaleX, scaleY, flipHorizontal, flipVertical)
                                         }
                                     },
                                     modifier = Modifier.weight(1f),
@@ -356,7 +362,7 @@ private fun EditorHome(
                                 onValueChange = { value ->
                                     scaleX = value
                                     scaleXPercentText = (value * 100).toInt().toString()
-                                    transformPreview = session.previewScale(scaleX, scaleY)
+                                    transformPreview = session.previewTransform(scaleX, scaleY, flipHorizontal, flipVertical)
                                 },
                                 valueRange = 0.1f..3f
                             )
@@ -374,7 +380,7 @@ private fun EditorHome(
                                         val percent = numericInput.toIntOrNull()
                                         if (percent != null && percent in 10..300) {
                                             scaleY = percent / 100f
-                                            transformPreview = session.previewScale(scaleX, scaleY)
+                                            transformPreview = session.previewTransform(scaleX, scaleY, flipHorizontal, flipVertical)
                                         }
                                     },
                                     modifier = Modifier.weight(1f),
@@ -383,12 +389,30 @@ private fun EditorHome(
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                                 )
                             }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(onClick = {
+                                    flipHorizontal = !flipHorizontal
+                                    transformPreview = session.previewTransform(
+                                        scaleX, scaleY, flipHorizontal, flipVertical
+                                    )
+                                }) {
+                                    Text(if (flipHorizontal) "Volteo horizontal: Sí" else "Voltear horizontal")
+                                }
+                                TextButton(onClick = {
+                                    flipVertical = !flipVertical
+                                    transformPreview = session.previewTransform(
+                                        scaleX, scaleY, flipHorizontal, flipVertical
+                                    )
+                                }) {
+                                    Text(if (flipVertical) "Volteo vertical: Sí" else "Voltear vertical")
+                                }
+                            }
                             Slider(
                                 value = scaleY,
                                 onValueChange = { value ->
                                     scaleY = value
                                     scaleYPercentText = (value * 100).toInt().toString()
-                                    transformPreview = session.previewScale(scaleX, scaleY)
+                                    transformPreview = session.previewTransform(scaleX, scaleY, flipHorizontal, flipVertical)
                                 },
                                 valueRange = 0.1f..3f
                             )
@@ -399,6 +423,8 @@ private fun EditorHome(
                                     layers.addAll(confirmed)
                                     transformSession = null
                                     transformPreview = null
+                                    flipHorizontal = false
+                                    flipVertical = false
                                     documentRevision++
                                 }) {
                                     Text("Aceptar cambios")
@@ -407,6 +433,8 @@ private fun EditorHome(
                                     session.cancel()
                                     transformSession = null
                                     transformPreview = null
+                                    flipHorizontal = false
+                                    flipVertical = false
                                 }) {
                                     Text("Cancelar")
                                 }
