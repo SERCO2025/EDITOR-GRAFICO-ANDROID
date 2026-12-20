@@ -8,7 +8,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,6 +45,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path as ComposePath
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 
@@ -80,6 +85,10 @@ private fun EditorHome(
     var scaleYPercentText by remember { mutableStateOf("100") }
     var flipHorizontal by remember { mutableStateOf(false) }
     var flipVertical by remember { mutableStateOf(false) }
+    var selectionMode by remember { mutableStateOf<SelectionMode?>(null) }
+    var selectionSource by remember { mutableStateOf(SelectionSource.CAPAS_SELECCIONADAS) }
+    var selectionPoints by remember { mutableStateOf<List<Pair<Float, Float>>>(emptyList()) }
+    var pixelSelection by remember { mutableStateOf<PixelSelection?>(null) }
 
     val imagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -97,6 +106,9 @@ private fun EditorHome(
                 scaleYPercentText = "100"
                 flipHorizontal = false
                 flipVertical = false
+                selectionMode = null
+                selectionPoints = emptyList()
+                pixelSelection = null
                 layers.clear()
                 layers.add(
                     RasterLayer(
@@ -172,58 +184,99 @@ private fun EditorHome(
                     .fillMaxSize()
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     .padding(8.dp)
-                    .pointerInput(documentRevision, bitmap, transformSession) {
+                    .pointerInput(documentRevision, bitmap, transformSession, selectionMode) {
                         var dragX = 0f
                         var dragY = 0f
                         var dragScale = 1f
+                        var imageOffsetX = 0f
+                        var imageOffsetY = 0f
+                        var startPoint: Pair<Float, Float>? = null
+                        fun documentPoint(x: Float, y: Float): Pair<Float, Float>? {
+                            val source = bitmap ?: return null
+                            if (dragScale <= 0f) return null
+                            return Pair(
+                                ((x - imageOffsetX) / dragScale).coerceIn(0f, source.width.toFloat()),
+                                ((y - imageOffsetY) / dragScale).coerceIn(0f, source.height.toFloat())
+                            )
+                        }
                         detectDragGestures(
-                            onDragStart = {
+                            onDragStart = { offset ->
                                 dragX = 0f
                                 dragY = 0f
                                 val source = bitmap
                                 if (source != null) {
-                                    val scaleX = size.width.toFloat() / source.width.toFloat()
-                                    val scaleY = size.height.toFloat() / source.height.toFloat()
-                                    dragScale = minOf(scaleX, scaleY)
+                                    dragScale = minOf(size.width.toFloat() / source.width, size.height.toFloat() / source.height)
+                                    imageOffsetX = (size.width - source.width * dragScale) / 2f
+                                    imageOffsetY = (size.height - source.height * dragScale) / 2f
                                 }
                                 dragPreviewLayers = null
+                                if (selectionMode != null && selectionMode != SelectionMode.POLIGONAL) {
+                                    startPoint = documentPoint(offset.x, offset.y)
+                                    startPoint?.let { selectionPoints = listOf(it, it) }
+                                    pixelSelection = null
+                                }
                             },
                             onDrag = { change, dragAmount ->
                                 change.consume()
-                                dragX += dragAmount.x
-                                dragY += dragAmount.y
-                                val source = bitmap
-                                val activeDocument = document
-                                if (transformSession == null && source != null &&
-                                    activeDocument != null && dragScale > 0f && dragScale.isFinite() &&
-                                    activeDocument.selectedLayers().any { !it.locked }
-                                ) {
-                                    val previewDocument = EditorDocument(
-                                        source.width,
-                                        source.height,
-                                        layers.toList()
-                                    )
-                                    previewDocument.moveSelected(dragX / dragScale, dragY / dragScale)
-                                    dragPreviewLayers = previewDocument.layers
+                                if (selectionMode != null && selectionMode != SelectionMode.POLIGONAL) {
+                                    val start = startPoint
+                                    val end = documentPoint(change.position.x, change.position.y)
+                                    if (start != null && end != null) {
+                                        selectionPoints = if (selectionMode == SelectionMode.LIBRE) {
+                                            selectionPoints + end
+                                        } else listOf(start, end)
+                                    }
+                                } else if (selectionMode == null) {
+                                    dragX += dragAmount.x
+                                    dragY += dragAmount.y
+                                    val source = bitmap
+                                    val activeDocument = document
+                                    if (transformSession == null && source != null && activeDocument != null &&
+                                        dragScale > 0f && dragScale.isFinite() &&
+                                        activeDocument.selectedLayers().any { !it.locked }
+                                    ) {
+                                        val previewDocument = EditorDocument(source.width, source.height, layers.toList())
+                                        previewDocument.moveSelected(dragX / dragScale, dragY / dragScale)
+                                        dragPreviewLayers = previewDocument.layers
+                                    }
                                 }
                             },
                             onDragEnd = {
-                                val activeDocument = document
-                                if (transformSession == null && activeDocument != null &&
-                                    dragScale > 0f && dragScale.isFinite() &&
-                                    activeDocument.selectedLayers().any { !it.locked }
-                                ) {
-                                    activeDocument.moveSelected(dragX / dragScale, dragY / dragScale)
-                                    layers.clear()
-                                    layers.addAll(activeDocument.layers)
-                                    documentRevision++
+                                if (selectionMode != null && selectionMode != SelectionMode.POLIGONAL) {
+                                    if (selectionPoints.size >= 2) pixelSelection = PixelSelection(selectionMode!!, selectionPoints)
+                                } else if (selectionMode == null) {
+                                    val activeDocument = document
+                                    if (transformSession == null && activeDocument != null && dragScale > 0f &&
+                                        dragScale.isFinite() && activeDocument.selectedLayers().any { !it.locked }
+                                    ) {
+                                        activeDocument.moveSelected(dragX / dragScale, dragY / dragScale)
+                                        layers.clear()
+                                        layers.addAll(activeDocument.layers)
+                                        documentRevision++
+                                    }
                                 }
                                 dragPreviewLayers = null
                             },
-                            onDragCancel = {
-                                dragPreviewLayers = null
-                            }
+                            onDragCancel = { dragPreviewLayers = null }
                         )
+                    }
+                    .pointerInput(documentRevision, bitmap, selectionMode) {
+                        if (selectionMode == SelectionMode.POLIGONAL) {
+                            detectTapGestures { offset ->
+                                val source = bitmap
+                                if (source != null) {
+                                    val scale = minOf(size.width.toFloat() / source.width, size.height.toFloat() / source.height)
+                                    val offsetX = (size.width - source.width * scale) / 2f
+                                    val offsetY = (size.height - source.height * scale) / 2f
+                                    val point = Pair(
+                                        ((offset.x - offsetX) / scale).coerceIn(0f, source.width.toFloat()),
+                                        ((offset.y - offsetY) / scale).coerceIn(0f, source.height.toFloat())
+                                    )
+                                    selectionPoints = selectionPoints + point
+                                    pixelSelection = null
+                                }
+                            }
+                        }
                     },
                 contentAlignment = Alignment.Center
             ) {
@@ -235,6 +288,31 @@ private fun EditorHome(
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Fit
                     )
+                    val source = bitmap
+                    if (source != null && selectionPoints.isNotEmpty()) {
+                        Canvas(Modifier.fillMaxSize()) {
+                            val fitScale = minOf(size.width / source.width, size.height / source.height)
+                            val offsetX = (size.width - source.width * fitScale) / 2f
+                            val offsetY = (size.height - source.height * fitScale) / 2f
+                            val path = ComposePath()
+                            selectionPoints.forEachIndexed { index, point ->
+                                val x = offsetX + point.first * fitScale
+                                val y = offsetY + point.second * fitScale
+                                if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                            }
+                            if (selectionMode == SelectionMode.RECTANGULAR || selectionMode == SelectionMode.ELIPTICA) {
+                                val first = selectionPoints.first()
+                                val last = selectionPoints.last()
+                                val left = offsetX + minOf(first.first, last.first) * fitScale
+                                val top = offsetY + minOf(first.second, last.second) * fitScale
+                                val right = offsetX + maxOf(first.first, last.first) * fitScale
+                                val bottom = offsetY + maxOf(first.second, last.second) * fitScale
+                                if (selectionMode == SelectionMode.RECTANGULAR) path.addRect(left, top, right, bottom, androidx.compose.ui.graphics.Path.Direction.Clockwise)
+                                else path.addOval(androidx.compose.ui.geometry.Rect(left, top, right, bottom))
+                            } else if (selectionPoints.size > 2) path.close()
+                            drawPath(path, Color(0xFFFFD54F), style = Stroke(width = 2.dp.toPx()))
+                        }
+                    }
                 } else {
                     Text("Abre una imagen para comenzar")
                 }
@@ -273,6 +351,30 @@ private fun EditorHome(
             if (layers.isEmpty()) {
                 Text("Las capas del documento aparecerán aquí.")
             } else {
+                Text("Selección de píxeles", style = MaterialTheme.typography.titleSmall)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SelectionMode.values().forEach { mode ->
+                        TextButton(enabled = transformSession == null, onClick = {
+                            selectionMode = if (selectionMode == mode) null else mode
+                            selectionPoints = emptyList()
+                            pixelSelection = null
+                        }) { Text(if (selectionMode == mode) "✓ ${mode.label}" else mode.label) }
+                    }
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SelectionSource.values().forEach { source ->
+                        TextButton(onClick = { selectionSource = source }) {
+                            Text(if (selectionSource == source) "✓ ${source.label}" else source.label)
+                        }
+                    }
+                    TextButton(enabled = selectionMode == SelectionMode.POLIGONAL && selectionPoints.size >= 3,
+                        onClick = { pixelSelection = PixelSelection(SelectionMode.POLIGONAL, selectionPoints) }) {
+                        Text("Cerrar polígono")
+                    }
+                    TextButton(onClick = { selectionPoints = emptyList(); pixelSelection = null }) {
+                        Text("Quitar selección")
+                    }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -297,14 +399,28 @@ private fun EditorHome(
                     }
                     TextButton(onClick = {
                         val editorDocument = document ?: return@TextButton
-                        val copies = editorDocument.duplicateSelected()
-                        if (copies.isNotEmpty()) {
-                            layers.clear()
-                            layers.addAll(editorDocument.layers)
-                            documentRevision++
+                        val selection = pixelSelection
+                        if (selection != null) {
+                            runCatching { editorDocument.captureSelection(selection, selectionSource) }
+                                .onSuccess { captured ->
+                                    val updated = editorDocument.layers.map { it.copy(selected = false) } + captured
+                                    layers.clear()
+                                    layers.addAll(updated)
+                                    pixelSelection = null
+                                    selectionPoints = emptyList()
+                                    selectionMode = null
+                                    documentRevision++
+                                }
+                        } else {
+                            val copies = editorDocument.duplicateSelected()
+                            if (copies.isNotEmpty()) {
+                                layers.clear()
+                                layers.addAll(editorDocument.layers)
+                                documentRevision++
+                            }
                         }
-                    }, enabled = transformSession == null && layers.any { it.selected }) {
-                        Text("Duplicar")
+                    }, enabled = transformSession == null && (pixelSelection != null || layers.any { it.selected })) {
+                        Text(if (pixelSelection != null) "Capturar selección" else "Duplicar capas")
                     }
                 }
 
