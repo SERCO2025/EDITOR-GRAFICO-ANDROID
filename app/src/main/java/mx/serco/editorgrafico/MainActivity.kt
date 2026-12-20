@@ -79,9 +79,10 @@ private fun EditorHome(
         if (uri != null) {
             val loaded = runCatching { loadBitmap(uri) }.getOrNull()
             if (loaded != null) {
-                bitmap = loaded
+                transformSession?.cancel()
                 transformSession = null
                 transformPreview = null
+                bitmap = loaded
                 scaleX = 1f
                 scaleY = 1f
                 layers.clear()
