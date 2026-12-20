@@ -56,6 +56,18 @@ class LayerTransformSession(
         val pivotX = (left + right) / 2f
         val pivotY = (top + bottom) / 2f
 
+        // Liberar las vistas previas anteriores: el documento original conserva
+        // sus bitmaps y la composición de pantalla ya fue renderizada aparte.
+        val originalById = originalLayers.associateBy { it.id }
+        previewLayers.forEach { previous ->
+            val original = originalById[previous.id]
+            if (original != null && previous.bitmap !== original.bitmap &&
+                !previous.bitmap.isRecycled
+            ) {
+                previous.bitmap.recycle()
+            }
+        }
+
         previewLayers = originalLayers.map { layer ->
             if (layer.id !in selectedIds) {
                 layer
