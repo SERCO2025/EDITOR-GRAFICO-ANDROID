@@ -29,6 +29,7 @@ import androidx.compose.material3.Divider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Slider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -67,6 +68,10 @@ private fun EditorHome(
     var panelExpanded by remember { mutableStateOf(true) }
     val layers = remember { mutableStateListOf<RasterLayer>() }
     var documentRevision by remember { mutableStateOf(0) }
+    var transformSession by remember { mutableStateOf<LayerTransformSession?>(null) }
+    var transformPreview by remember { mutableStateOf<List<RasterLayer>?>(null) }
+    var scaleX by remember { mutableStateOf(1f) }
+    var scaleY by remember { mutableStateOf(1f) }
 
     val imagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -75,6 +80,10 @@ private fun EditorHome(
             val loaded = runCatching { loadBitmap(uri) }.getOrNull()
             if (loaded != null) {
                 bitmap = loaded
+                transformSession = null
+                transformPreview = null
+                scaleX = 1f
+                scaleY = 1f
                 layers.clear()
                 layers.add(
                     RasterLayer(
@@ -101,6 +110,15 @@ private fun EditorHome(
 
     val composite = remember(document, documentRevision) {
         document?.renderComposite()
+    }
+    val previewComposite = remember(transformPreview, bitmap) {
+        val source = bitmap
+        val previewLayers = transformPreview
+        if (source != null && previewLayers != null) {
+            EditorDocument(source.width, source.height, previewLayers).renderComposite()
+        } else {
+            null
+        }
     }
 
     Column(
@@ -165,7 +183,7 @@ private fun EditorHome(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                val preview = composite
+                val preview = previewComposite ?: composite
                 if (preview != null) {
                     Image(
                         bitmap = preview.asImageBitmap(),
@@ -243,6 +261,69 @@ private fun EditorHome(
                         }
                     }, enabled = layers.any { it.selected }) {
                         Text("Duplicar")
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TextButton(
+                        enabled = transformSession == null && layers.any { it.selected && !it.locked },
+                        onClick = {
+                            val session = LayerTransformSession(layers.toList())
+                            transformSession = session
+                            scaleX = 1f
+                            scaleY = 1f
+                            transformPreview = session.previewScale(scaleX, scaleY)
+                        }
+                    ) {
+                        Text("Transformar")
+                    }
+                }
+
+                transformSession?.let { session ->
+                    Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            Text("Vista previa de transformación", style = MaterialTheme.typography.titleSmall)
+                            Text("Ancho: ${(scaleX * 100).toInt()} %", style = MaterialTheme.typography.bodySmall)
+                            Slider(
+                                value = scaleX,
+                                onValueChange = { value ->
+                                    scaleX = value
+                                    transformPreview = session.previewScale(scaleX, scaleY)
+                                },
+                                valueRange = 0.1f..3f
+                            )
+                            Text("Alto: ${(scaleY * 100).toInt()} %", style = MaterialTheme.typography.bodySmall)
+                            Slider(
+                                value = scaleY,
+                                onValueChange = { value ->
+                                    scaleY = value
+                                    transformPreview = session.previewScale(scaleX, scaleY)
+                                },
+                                valueRange = 0.1f..3f
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(onClick = {
+                                    val confirmed = session.confirm()
+                                    layers.clear()
+                                    layers.addAll(confirmed)
+                                    transformSession = null
+                                    transformPreview = null
+                                    documentRevision++
+                                }) {
+                                    Text("Aceptar cambios")
+                                }
+                                TextButton(onClick = {
+                                    session.cancel()
+                                    transformSession = null
+                                    transformPreview = null
+                                }) {
+                                    Text("Cancelar")
+                                }
+                            }
+                        }
                     }
                 }
 
