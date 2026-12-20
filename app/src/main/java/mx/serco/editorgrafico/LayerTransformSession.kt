@@ -105,6 +105,15 @@ class LayerTransformSession(
     /** Descarta la vista previa y devuelve exactamente las capas originales. */
     fun cancel(): List<RasterLayer> {
         check(!finished) { "La sesión de transformación ya terminó." }
+        val originalById = originalLayers.associateBy { it.id }
+        previewLayers.forEach { preview ->
+            val original = originalById[preview.id]
+            if (original != null && preview.bitmap !== original.bitmap &&
+                !preview.bitmap.isRecycled
+            ) {
+                preview.bitmap.recycle()
+            }
+        }
         finished = true
         previewLayers = originalLayers.toList()
         return previewLayers
