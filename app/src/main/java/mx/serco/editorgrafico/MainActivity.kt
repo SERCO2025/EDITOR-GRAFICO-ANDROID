@@ -30,6 +30,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -73,6 +76,8 @@ private fun EditorHome(
     var dragPreviewLayers by remember { mutableStateOf<List<RasterLayer>?>(null) }
     var scaleX by remember { mutableStateOf(1f) }
     var scaleY by remember { mutableStateOf(1f) }
+    var scaleXPercentText by remember { mutableStateOf("100") }
+    var scaleYPercentText by remember { mutableStateOf("100") }
 
     val imagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -86,6 +91,8 @@ private fun EditorHome(
                 bitmap = loaded
                 scaleX = 1f
                 scaleY = 1f
+                scaleXPercentText = "100"
+                scaleYPercentText = "100"
                 layers.clear()
                 layers.add(
                     RasterLayer(
@@ -308,6 +315,8 @@ private fun EditorHome(
                             transformSession = session
                             scaleX = 1f
                             scaleY = 1f
+                            scaleXPercentText = "100"
+                            scaleYPercentText = "100"
                             transformPreview = session.previewScale(scaleX, scaleY)
                         }
                     ) {
@@ -319,20 +328,66 @@ private fun EditorHome(
                     Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                         Column(modifier = Modifier.padding(10.dp)) {
                             Text("Vista previa de transformación", style = MaterialTheme.typography.titleSmall)
-                            Text("Ancho: ${(scaleX * 100).toInt()} %", style = MaterialTheme.typography.bodySmall)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text("Ancho", modifier = Modifier.weight(1f))
+                                OutlinedTextField(
+                                    value = scaleXPercentText,
+                                    onValueChange = { input ->
+                                        val numericInput = input.filter { it.isDigit() }.take(3)
+                                        scaleXPercentText = numericInput
+                                        val percent = numericInput.toIntOrNull()
+                                        if (percent != null && percent in 10..300) {
+                                            scaleX = percent / 100f
+                                            transformPreview = session.previewScale(scaleX, scaleY)
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    singleLine = true,
+                                    label = { Text("%") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                                )
+                            }
                             Slider(
                                 value = scaleX,
                                 onValueChange = { value ->
                                     scaleX = value
+                                    scaleXPercentText = (value * 100).toInt().toString()
                                     transformPreview = session.previewScale(scaleX, scaleY)
                                 },
                                 valueRange = 0.1f..3f
                             )
-                            Text("Alto: ${(scaleY * 100).toInt()} %", style = MaterialTheme.typography.bodySmall)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text("Alto", modifier = Modifier.weight(1f))
+                                OutlinedTextField(
+                                    value = scaleYPercentText,
+                                    onValueChange = { input ->
+                                        val numericInput = input.filter { it.isDigit() }.take(3)
+                                        scaleYPercentText = numericInput
+                                        val percent = numericInput.toIntOrNull()
+                                        if (percent != null && percent in 10..300) {
+                                            scaleY = percent / 100f
+                                            transformPreview = session.previewScale(scaleX, scaleY)
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    singleLine = true,
+                                    label = { Text("%") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                                )
+                            }
                             Slider(
                                 value = scaleY,
                                 onValueChange = { value ->
                                     scaleY = value
+                                    scaleYPercentText = (value * 100).toInt().toString()
                                     transformPreview = session.previewScale(scaleX, scaleY)
                                 },
                                 valueRange = 0.1f..3f
