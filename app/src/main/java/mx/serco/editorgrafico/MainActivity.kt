@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -28,6 +30,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Divider
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -74,6 +78,10 @@ private fun EditorHome(
 ) {
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
     var panelExpanded by remember { mutableStateOf(true) }
+    var fileMenuExpanded by remember { mutableStateOf(false) }
+    var editMenuExpanded by remember { mutableStateOf(false) }
+    var layersMenuExpanded by remember { mutableStateOf(false) }
+    var importAsLayer by remember { mutableStateOf(false) }
     val layers = remember { mutableStateListOf<RasterLayer>() }
     var documentRevision by remember { mutableStateOf(0) }
     var transformSession by remember { mutableStateOf<LayerTransformSession?>(null) }
@@ -99,6 +107,14 @@ private fun EditorHome(
                 transformSession?.cancel()
                 transformSession = null
                 transformPreview = null
+                if (importAsLayer && bitmap != null) {
+                    val nextId = (layers.maxOfOrNull { it.id } ?: 0L) + 1L
+                    layers.add(RasterLayer(id = nextId, name = "Imagen importada", bitmap = loaded, selected = true))
+                    importAsLayer = false
+                    documentRevision++
+                    return@rememberLauncherForActivityResult
+                }
+                importAsLayer = false
                 bitmap = loaded
                 scaleX = 1f
                 scaleY = 1f
@@ -160,25 +176,95 @@ private fun EditorHome(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surface)
+            .verticalScroll(rememberScrollState())
             .padding(12.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Column {
-                Text("Editor gráfico", style = MaterialTheme.typography.titleLarge)
-                Text("Prototipo V0.2 · Capas raster", style = MaterialTheme.typography.bodySmall)
+            Box {
+                TextButton(onClick = { fileMenuExpanded = true }) { Text("☰ Archivo") }
+                DropdownMenu(expanded = fileMenuExpanded, onDismissRequest = { fileMenuExpanded = false }) {
+                    DropdownMenuItem(text = { Text("Nuevo trabajo") }, onClick = {
+                        fileMenuExpanded = false
+                        transformSession?.cancel(); transformSession = null; transformPreview = null
+                        bitmap = null; layers.clear(); selectionPoints = emptyList(); pixelSelection = null
+                        selectionMode = null; documentRevision++
+                    })
+                    DropdownMenuItem(text = { Text("Abrir imagen…") }, onClick = {
+                        fileMenuExpanded = false; importAsLayer = false; imagePicker.launch("image/*")
+                    })
+                    DropdownMenuItem(text = { Text("Importar imagen como capa…") }, onClick = {
+                        fileMenuExpanded = false; importAsLayer = true; imagePicker.launch("image/*")
+                    })
+                    Divider()
+                    DropdownMenuItem(enabled = false, text = { Text("Guardar") }, onClick = { })
+                    DropdownMenuItem(enabled = false, text = { Text("Guardar como…") }, onClick = { })
+                    DropdownMenuItem(enabled = false, text = { Text("Exportar imagen…") }, onClick = { })
+                }
             }
-            Button(onClick = { imagePicker.launch("image/*") }) {
-                Text("Abrir imagen")
+            Box {
+                TextButton(onClick = { editMenuExpanded = true }) { Text("Edición") }
+                DropdownMenu(expanded = editMenuExpanded, onDismissRequest = { editMenuExpanded = false }) {
+                    DropdownMenuItem(enabled = false, text = { Text("Deshacer") }, onClick = { })
+                    DropdownMenuItem(enabled = false, text = { Text("Rehacer") }, onClick = { })
+                    Divider()
+                    DropdownMenuItem(text = { Text("Selección rectangular") }, onClick = {
+                        editMenuExpanded = false; selectionMode = SelectionMode.RECTANGULAR; selectionPoints = emptyList(); pixelSelection = null
+                    })
+                    DropdownMenuItem(text = { Text("Selección elíptica") }, onClick = {
+                        editMenuExpanded = false; selectionMode = SelectionMode.ELIPTICA; selectionPoints = emptyList(); pixelSelection = null
+                    })
+                    DropdownMenuItem(text = { Text("Selección libre") }, onClick = {
+                        editMenuExpanded = false; selectionMode = SelectionMode.LIBRE; selectionPoints = emptyList(); pixelSelection = null
+                    })
+                    DropdownMenuItem(text = { Text("Selección poligonal") }, onClick = {
+                        editMenuExpanded = false; selectionMode = SelectionMode.POLIGONAL; selectionPoints = emptyList(); pixelSelection = null
+                    })
+                    DropdownMenuItem(text = { Text("Duplicar capas") }, enabled = transformSession == null && layers.any { it.selected }, onClick = {
+                        editMenuExpanded = false
+                        val activeDocument = document
+                        if (activeDocument != null && activeDocument.duplicateSelected().isNotEmpty()) {
+                            layers.clear(); layers.addAll(activeDocument.layers); documentRevision++
+                        }
+                    })
+                    DropdownMenuItem(text = { Text("Transformar") }, enabled = transformSession == null && layers.any { it.selected && !it.locked }, onClick = {
+                        editMenuExpanded = false
+                        val session = LayerTransformSession(layers.toList())
+                        transformSession = session; scaleX = 1f; scaleY = 1f
+                        scaleXPercentText = "100"; scaleYPercentText = "100"
+                        flipHorizontal = false; flipVertical = false
+                        transformPreview = session.previewTransform(1f, 1f, false, false)
+                    })
+                }
+            }
+            Box {
+                TextButton(onClick = { layersMenuExpanded = true }) { Text("Capas") }
+                DropdownMenu(expanded = layersMenuExpanded, onDismissRequest = { layersMenuExpanded = false }) {
+                    DropdownMenuItem(text = { Text(if (panelExpanded) "Ocultar panel de capas" else "Mostrar panel de capas") }, onClick = {
+                        layersMenuExpanded = false; panelExpanded = !panelExpanded
+                    })
+                    DropdownMenuItem(text = { Text("Seleccionar todas") }, enabled = layers.isNotEmpty() && transformSession == null, onClick = {
+                        layersMenuExpanded = false
+                        document?.let { it.selectAll(true); layers.clear(); layers.addAll(it.layers); documentRevision++ }
+                    })
+                    DropdownMenuItem(text = { Text("Deseleccionar todas") }, enabled = layers.isNotEmpty() && transformSession == null, onClick = {
+                        layersMenuExpanded = false
+                        document?.let { it.selectAll(false); layers.clear(); layers.addAll(it.layers); documentRevision++ }
+                    })
+                }
             }
         }
-
-        Spacer(Modifier.height(12.dp))
-
-        Card(modifier = Modifier.weight(1f).fillMaxWidth()) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column {
+                Text("Editor gráfico", style = MaterialTheme.typography.titleLarge)
+                Text("Prototipo V0.3 · Navegación por menús", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Card(modifier = Modifier.height(280.dp).fillMaxWidth()) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
