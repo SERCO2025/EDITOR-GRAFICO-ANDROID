@@ -150,7 +150,7 @@ private fun EditorHome(
                     .fillMaxSize()
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     .padding(8.dp)
-                    .pointerInput(documentRevision, bitmap) {
+                    .pointerInput(documentRevision, bitmap, transformSession) {
                         var dragX = 0f
                         var dragY = 0f
                         detectDragGestures(
@@ -166,7 +166,7 @@ private fun EditorHome(
                             onDragEnd = {
                                 val activeDocument = document
                                 val source = bitmap
-                                if (activeDocument != null && source != null &&
+                                if (transformSession == null && activeDocument != null && source != null &&
                                     activeDocument.selectedLayers().isNotEmpty()
                                 ) {
                                     val scaleX = size.width.toFloat() / source.width.toFloat()
@@ -234,7 +234,7 @@ private fun EditorHome(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    TextButton(onClick = {
+                    TextButton(enabled = transformSession == null, onClick = {
                         val editorDocument = document ?: return@TextButton
                         editorDocument.selectAll(true)
                         layers.clear()
@@ -243,7 +243,7 @@ private fun EditorHome(
                     }) {
                         Text("Seleccionar todas")
                     }
-                    TextButton(onClick = {
+                    TextButton(enabled = transformSession == null, onClick = {
                         val editorDocument = document ?: return@TextButton
                         editorDocument.selectAll(false)
                         layers.clear()
@@ -260,7 +260,7 @@ private fun EditorHome(
                             layers.addAll(editorDocument.layers)
                             documentRevision++
                         }
-                    }, enabled = layers.any { it.selected }) {
+                    }, enabled = transformSession == null && layers.any { it.selected }) {
                         Text("Duplicar")
                     }
                 }
@@ -338,6 +338,7 @@ private fun EditorHome(
                         ) {
                             Checkbox(
                                 checked = layer.selected,
+                                enabled = transformSession == null,
                                 onCheckedChange = { checked ->
                                     val editorDocument = document ?: return@Checkbox
                                     editorDocument.setSelected(layer.id, checked)
