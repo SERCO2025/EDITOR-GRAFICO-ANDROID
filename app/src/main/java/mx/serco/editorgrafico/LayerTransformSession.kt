@@ -1,6 +1,7 @@
 package mx.serco.editorgrafico
 
 import android.graphics.Bitmap
+import android.graphics.Matrix
 
 /**
  * Sesión transaccional de redimensionamiento para una o varias capas.
@@ -34,7 +35,20 @@ class LayerTransformSession(
      * El punto de referencia es el centro del conjunto seleccionado, por lo
      * que las distancias relativas entre capas se conservan proporcionalmente.
      */
-    fun previewScale(scaleX: Float, scaleY: Float): List<RasterLayer> {
+    fun previewScale(scaleX: Float, scaleY: Float): List<RasterLayer> =
+        previewTransform(scaleX, scaleY, flipHorizontal = false, flipVertical = false)
+
+    /**
+     * Genera una vista previa combinada de escala y volteo desde los originales.
+     * El volteo refleja también la posición de cada capa respecto al centro
+     * del conjunto, conservando las distancias relativas entre sus elementos.
+     */
+    fun previewTransform(
+        scaleX: Float,
+        scaleY: Float,
+        flipHorizontal: Boolean,
+        flipVertical: Boolean
+    ): List<RasterLayer> {
         check(!finished) { "La sesión de transformación ya terminó." }
         require(scaleX.isFinite() && scaleY.isFinite() && scaleX > 0f && scaleY > 0f) {
             "Las escalas deben ser números finitos mayores que cero."
@@ -80,13 +94,51 @@ class LayerTransformSession(
                     newHeight,
                     true
                 )
+                val transformedBitmap = if (flipHorizontal || flipVertical) {
+                    val matrix = Matrix().apply {
+                        setScale(
+                            if (flipHorizontal) -1f else 1f,
+                            if (flipVertical) -1f else 1f
+                        )
+                        postTranslate(
+                            if (flipHorizontal) newWidth.toFloat() else 0f,
+                            if (flipVertical) newHeight.toFloat() else 0f
+                        )
+                    }
+                    Bitmap.createBitmap(
+                        scaledBitmap,
+                        0,
+                        0,
+                        newWidth,
+                        newHeight,
+                        matrix,
+                        true
+                    ).also {
+                        if (scaledBitmap !== layer.bitmap && !scaledBitmap.isRecycled) {
+                            scaledBitmap.recycle()
+                        }
+                    }
+                } else {
+                    scaledBitmap
+                }
+
                 val centerX = layer.x + layer.width / 2f
                 val centerY = layer.y + layer.height / 2f
-                val transformedCenterX = pivotX + (centerX - pivotX) * scaleX
-                val transformedCenterY = pivotY + (centerY - pivotY) * scaleY
+                val scaledCenterX = pivotX + (centerX - pivotX) * scaleX
+                val scaledCenterY = pivotY + (centerY - pivotY) * scaleY
+                val transformedCenterX = if (flipHorizontal) {
+                    pivotX - (scaledCenterX - pivotX)
+                } else {
+                    scaledCenterX
+                }
+                val transformedCenterY = if (flipVertical) {
+                    pivotY - (scaledCenterY - pivotY)
+                } else {
+                    scaledCenterY
+                }
 
                 layer.copy(
-                    bitmap = scaledBitmap,
+                    bitmap = transformedBitmap,
                     x = transformedCenterX - newWidth / 2f,
                     y = transformedCenterY - newHeight / 2f
                 )
