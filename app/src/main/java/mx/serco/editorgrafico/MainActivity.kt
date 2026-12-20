@@ -307,7 +307,7 @@ private fun EditorHome(
                                 val top = offsetY + minOf(first.second, last.second) * fitScale
                                 val right = offsetX + maxOf(first.first, last.first) * fitScale
                                 val bottom = offsetY + maxOf(first.second, last.second) * fitScale
-                                if (selectionMode == SelectionMode.RECTANGULAR) path.addRect(left, top, right, bottom, androidx.compose.ui.graphics.Path.Direction.Clockwise)
+                                if (selectionMode == SelectionMode.RECTANGULAR) path.addRect(androidx.compose.ui.geometry.Rect(left, top, right, bottom), androidx.compose.ui.graphics.Path.Direction.Clockwise)
                                 else path.addOval(androidx.compose.ui.geometry.Rect(left, top, right, bottom))
                             } else if (selectionPoints.size > 2) path.close()
                             drawPath(path, Color(0xFFFFD54F), style = Stroke(width = 2.dp.toPx()))
