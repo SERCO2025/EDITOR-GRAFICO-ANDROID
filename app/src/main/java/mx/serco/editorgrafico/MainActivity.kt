@@ -70,6 +70,7 @@ private fun EditorHome(
     var documentRevision by remember { mutableStateOf(0) }
     var transformSession by remember { mutableStateOf<LayerTransformSession?>(null) }
     var transformPreview by remember { mutableStateOf<List<RasterLayer>?>(null) }
+    var dragPreviewLayers by remember { mutableStateOf<List<RasterLayer>?>(null) }
     var scaleX by remember { mutableStateOf(1f) }
     var scaleY by remember { mutableStateOf(1f) }
 
@@ -122,6 +123,16 @@ private fun EditorHome(
         }
     }
 
+    val dragPreviewComposite = remember(dragPreviewLayers, bitmap) {
+        val source = bitmap
+        val previewLayers = dragPreviewLayers
+        if (source != null && previewLayers != null) {
+            EditorDocument(source.width, source.height, previewLayers).renderComposite()
+        } else {
+            null
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -153,38 +164,59 @@ private fun EditorHome(
                     .pointerInput(documentRevision, bitmap, transformSession) {
                         var dragX = 0f
                         var dragY = 0f
+                        var dragScale = 1f
                         detectDragGestures(
                             onDragStart = {
                                 dragX = 0f
                                 dragY = 0f
+                                val source = bitmap
+                                if (source != null) {
+                                    val scaleX = size.width.toFloat() / source.width.toFloat()
+                                    val scaleY = size.height.toFloat() / source.height.toFloat()
+                                    dragScale = minOf(scaleX, scaleY)
+                                }
+                                dragPreviewLayers = null
                             },
                             onDrag = { change, dragAmount ->
                                 change.consume()
                                 dragX += dragAmount.x
                                 dragY += dragAmount.y
+                                val source = bitmap
+                                val activeDocument = document
+                                if (transformSession == null && source != null &&
+                                    activeDocument != null && dragScale > 0f && dragScale.isFinite() &&
+                                    activeDocument.selectedLayers().any { !it.locked }
+                                ) {
+                                    val previewDocument = EditorDocument(
+                                        source.width,
+                                        source.height,
+                                        layers.toList()
+                                    )
+                                    previewDocument.moveSelected(dragX / dragScale, dragY / dragScale)
+                                    dragPreviewLayers = previewDocument.layers
+                                }
                             },
                             onDragEnd = {
                                 val activeDocument = document
-                                val source = bitmap
-                                if (transformSession == null && activeDocument != null && source != null &&
-                                    activeDocument.selectedLayers().isNotEmpty()
+                                if (transformSession == null && activeDocument != null &&
+                                    dragScale > 0f && dragScale.isFinite() &&
+                                    activeDocument.selectedLayers().any { !it.locked }
                                 ) {
-                                    val scaleX = size.width.toFloat() / source.width.toFloat()
-                                    val scaleY = size.height.toFloat() / source.height.toFloat()
-                                    val scale = minOf(scaleX, scaleY)
-                                    if (scale > 0f && scale.isFinite()) {
-                                        activeDocument.moveSelected(dragX / scale, dragY / scale)
-                                        layers.clear()
-                                        layers.addAll(activeDocument.layers)
-                                        documentRevision++
-                                    }
+                                    activeDocument.moveSelected(dragX / dragScale, dragY / dragScale)
+                                    layers.clear()
+                                    layers.addAll(activeDocument.layers)
+                                    documentRevision++
                                 }
+                                dragPreviewLayers = null
+                            },
+                            onDragCancel = {
+                                dragPreviewLayers = null
                             }
                         )
                     },
                 contentAlignment = Alignment.Center
             ) {
-                val preview = previewComposite ?: composite
+                val preview = dragPreviewComposite ?: previewComposite ?: composite
                 if (preview != null) {
                     Image(
                         bitmap = preview.asImageBitmap(),
