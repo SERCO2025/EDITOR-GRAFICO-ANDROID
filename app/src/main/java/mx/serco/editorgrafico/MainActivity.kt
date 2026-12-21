@@ -26,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
@@ -48,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path as ComposePath
@@ -99,6 +101,9 @@ private fun EditorHome(
     var pixelSelection by remember { mutableStateOf<PixelSelection?>(null) }
     var moveToolActive by remember { mutableStateOf(false) }
     var selectionMessage by remember { mutableStateOf("") }
+    var zoomScale by remember { mutableStateOf(1f) }
+    var zoomPanX by remember { mutableStateOf(0f) }
+    var zoomPanY by remember { mutableStateOf(0f) }
 
     val imagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -118,6 +123,9 @@ private fun EditorHome(
                 }
                 importAsLayer = false
                 bitmap = loaded
+                zoomScale = 1f
+                zoomPanX = 0f
+                zoomPanY = 0f
                 scaleX = 1f
                 scaleY = 1f
                 scaleXPercentText = "100"
@@ -277,7 +285,18 @@ private fun EditorHome(
                     .fillMaxSize()
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     .padding(8.dp)
-                    .pointerInput(documentRevision, bitmap, transformSession, selectionMode, moveToolActive) {
+                    .pointerInput(zoomScale) {
+                        detectTransformGestures { centroid, pan, zoomChange, _ ->
+                            val nextZoom = (zoomScale * zoomChange).coerceIn(0.25f, 8f)
+                            val factor = nextZoom / zoomScale
+                            zoomPanX = centroid.x - size.width / 2f -
+                                (centroid.x - size.width / 2f - zoomPanX) * factor + pan.x
+                            zoomPanY = centroid.y - size.height / 2f -
+                                (centroid.y - size.height / 2f - zoomPanY) * factor + pan.y
+                            zoomScale = nextZoom
+                        }
+                    }
+                    .pointerInput(documentRevision, bitmap, transformSession, selectionMode, moveToolActive, zoomScale, zoomPanX, zoomPanY) {
                         var dragX = 0f
                         var dragY = 0f
                         var dragScale = 1f
@@ -298,9 +317,12 @@ private fun EditorHome(
                                 dragY = 0f
                                 val source = bitmap
                                 if (source != null) {
-                                    dragScale = minOf(size.width.toFloat() / source.width, size.height.toFloat() / source.height)
-                                    imageOffsetX = (size.width - source.width * dragScale) / 2f
-                                    imageOffsetY = (size.height - source.height * dragScale) / 2f
+                                    val fitScale = minOf(size.width.toFloat() / source.width, size.height.toFloat() / source.height)
+                                    dragScale = fitScale * zoomScale
+                                    val baseOffsetX = (size.width - source.width * fitScale) / 2f
+                                    val baseOffsetY = (size.height - source.height * fitScale) / 2f
+                                    imageOffsetX = size.width / 2f + zoomPanX + zoomScale * (baseOffsetX - size.width / 2f)
+                                    imageOffsetY = size.height / 2f + zoomPanY + zoomScale * (baseOffsetY - size.height / 2f)
                                 }
                                 dragPreviewLayers = null
                                 if (selectionMode != null && selectionMode != SelectionMode.POLIGONAL) {
@@ -358,9 +380,12 @@ private fun EditorHome(
                             detectTapGestures { offset ->
                                 val source = bitmap
                                 if (source != null) {
-                                    val scale = minOf(size.width.toFloat() / source.width, size.height.toFloat() / source.height)
-                                    val offsetX = (size.width - source.width * scale) / 2f
-                                    val offsetY = (size.height - source.height * scale) / 2f
+                                    val fitScale = minOf(size.width.toFloat() / source.width, size.height.toFloat() / source.height)
+                                    val scale = fitScale * zoomScale
+                                    val baseOffsetX = (size.width - source.width * fitScale) / 2f
+                                    val baseOffsetY = (size.height - source.height * fitScale) / 2f
+                                    val offsetX = size.width / 2f + zoomPanX + zoomScale * (baseOffsetX - size.width / 2f)
+                                    val offsetY = size.height / 2f + zoomPanY + zoomScale * (baseOffsetY - size.height / 2f)
                                     val point = Pair(
                                         ((offset.x - offsetX) / scale).coerceIn(0f, source.width.toFloat()),
                                         ((offset.y - offsetY) / scale).coerceIn(0f, source.height.toFloat())
@@ -378,12 +403,12 @@ private fun EditorHome(
                     Image(
                         bitmap = preview.asImageBitmap(),
                         contentDescription = "Composición de las capas del documento",
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().graphicsLayer(scaleX = zoomScale, scaleY = zoomScale, translationX = zoomPanX, translationY = zoomPanY),
                         contentScale = ContentScale.Fit
                     )
                     val source = bitmap
                     if (source != null && selectionPoints.isNotEmpty()) {
-                        Canvas(Modifier.fillMaxSize()) {
+                        Canvas(Modifier.fillMaxSize().graphicsLayer(scaleX = zoomScale, scaleY = zoomScale, translationX = zoomPanX, translationY = zoomPanY)) {
                             val fitScale = minOf(size.width / source.width, size.height / source.height)
                             val offsetX = (size.width - source.width * fitScale) / 2f
                             val offsetY = (size.height - source.height * fitScale) / 2f
@@ -409,6 +434,35 @@ private fun EditorHome(
                 } else {
                     Text("Abre una imagen para comenzar")
                 }
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Zoom", style = MaterialTheme.typography.titleSmall)
+                    Text("${(zoomScale * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    TextButton(onClick = { zoomScale = (zoomScale / 1.25f).coerceAtLeast(0.25f) }) { Text("−") }
+                    TextButton(onClick = { zoomScale = (zoomScale * 1.25f).coerceAtMost(8f) }) { Text("+") }
+                    TextButton(onClick = { zoomScale = 1f; zoomPanX = 0f; zoomPanY = 0f }) { Text("Ajustar") }
+                }
+                Slider(
+                    value = zoomScale,
+                    onValueChange = { zoomScale = it },
+                    valueRange = 0.25f..8f
+                )
+                Text("Pellizca con dos dedos para acercar o alejar; arrastra con dos dedos para desplazarte.", style = MaterialTheme.typography.bodySmall)
             }
         }
 
