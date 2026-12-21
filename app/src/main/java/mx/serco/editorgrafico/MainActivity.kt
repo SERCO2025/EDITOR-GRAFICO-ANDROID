@@ -97,6 +97,8 @@ private fun EditorHome(
     var selectionSource by remember { mutableStateOf(SelectionSource.CAPAS_SELECCIONADAS) }
     var selectionPoints by remember { mutableStateOf<List<Pair<Float, Float>>>(emptyList()) }
     var pixelSelection by remember { mutableStateOf<PixelSelection?>(null) }
+    var moveToolActive by remember { mutableStateOf(false) }
+    var selectionMessage by remember { mutableStateOf("") }
 
     val imagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -125,6 +127,8 @@ private fun EditorHome(
                 selectionMode = null
                 selectionPoints = emptyList()
                 pixelSelection = null
+                moveToolActive = false
+                selectionMessage = ""
                 layers.clear()
                 layers.add(
                     RasterLayer(
@@ -191,7 +195,7 @@ private fun EditorHome(
                         fileMenuExpanded = false
                         transformSession?.cancel(); transformSession = null; transformPreview = null
                         bitmap = null; layers.clear(); selectionPoints = emptyList(); pixelSelection = null
-                        selectionMode = null; documentRevision++
+                        selectionMode = null; moveToolActive = false; selectionMessage = ""; documentRevision++
                     })
                     DropdownMenuItem(text = { Text("Abrir imagen…") }, onClick = {
                         fileMenuExpanded = false; importAsLayer = false; imagePicker.launch("image/*")
@@ -212,16 +216,19 @@ private fun EditorHome(
                     DropdownMenuItem(enabled = false, text = { Text("Rehacer") }, onClick = { })
                     Divider()
                     DropdownMenuItem(text = { Text("Selección rectangular") }, onClick = {
-                        editMenuExpanded = false; selectionMode = SelectionMode.RECTANGULAR; selectionPoints = emptyList(); pixelSelection = null
+                        editMenuExpanded = false; selectionMode = SelectionMode.RECTANGULAR; selectionPoints = emptyList(); pixelSelection = null; moveToolActive = false; selectionMessage = ""
                     })
                     DropdownMenuItem(text = { Text("Selección elíptica") }, onClick = {
-                        editMenuExpanded = false; selectionMode = SelectionMode.ELIPTICA; selectionPoints = emptyList(); pixelSelection = null
+                        editMenuExpanded = false; selectionMode = SelectionMode.ELIPTICA; selectionPoints = emptyList(); pixelSelection = null; moveToolActive = false; selectionMessage = ""
                     })
                     DropdownMenuItem(text = { Text("Selección libre") }, onClick = {
-                        editMenuExpanded = false; selectionMode = SelectionMode.LIBRE; selectionPoints = emptyList(); pixelSelection = null
+                        editMenuExpanded = false; selectionMode = SelectionMode.LIBRE; selectionPoints = emptyList(); pixelSelection = null; moveToolActive = false; selectionMessage = ""
                     })
                     DropdownMenuItem(text = { Text("Selección poligonal") }, onClick = {
-                        editMenuExpanded = false; selectionMode = SelectionMode.POLIGONAL; selectionPoints = emptyList(); pixelSelection = null
+                        editMenuExpanded = false; selectionMode = SelectionMode.POLIGONAL; selectionPoints = emptyList(); pixelSelection = null; moveToolActive = false; selectionMessage = ""
+                    })
+                    DropdownMenuItem(text = { Text("Mover") }, enabled = transformSession == null && layers.any { it.selected && !it.locked }, onClick = {
+                        editMenuExpanded = false; selectionMode = null; moveToolActive = true; selectionPoints = emptyList(); pixelSelection = null
                     })
                     DropdownMenuItem(text = { Text("Duplicar capas") }, enabled = transformSession == null && layers.any { it.selected }, onClick = {
                         editMenuExpanded = false
@@ -270,7 +277,7 @@ private fun EditorHome(
                     .fillMaxSize()
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     .padding(8.dp)
-                    .pointerInput(documentRevision, bitmap, transformSession, selectionMode) {
+                    .pointerInput(documentRevision, bitmap, transformSession, selectionMode, moveToolActive) {
                         var dragX = 0f
                         var dragY = 0f
                         var dragScale = 1f
@@ -312,7 +319,7 @@ private fun EditorHome(
                                             selectionPoints + end
                                         } else listOf(start, end)
                                     }
-                                } else if (selectionMode == null) {
+                                } else if (selectionMode == null && moveToolActive) {
                                     dragX += dragAmount.x
                                     dragY += dragAmount.y
                                     val source = bitmap
@@ -330,7 +337,7 @@ private fun EditorHome(
                             onDragEnd = {
                                 if (selectionMode != null && selectionMode != SelectionMode.POLIGONAL) {
                                     if (selectionPoints.size >= 2) pixelSelection = PixelSelection(selectionMode!!, selectionPoints)
-                                } else if (selectionMode == null) {
+                                } else if (selectionMode == null && moveToolActive) {
                                     val activeDocument = document
                                     if (transformSession == null && activeDocument != null && dragScale > 0f &&
                                         dragScale.isFinite() && activeDocument.selectedLayers().any { !it.locked }
@@ -414,6 +421,99 @@ private fun EditorHome(
             )
         } ?: Text("Lienzo sin imagen", style = MaterialTheme.typography.bodyMedium)
 
+        if (selectionMode != null || pixelSelection != null || moveToolActive) {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        when {
+                            moveToolActive -> "Herramienta Mover"
+                            pixelSelection != null -> "Selección lista"
+                            else -> "Herramienta Selección \${selectionMode?.label.orEmpty()}"
+                        },
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Text(
+                        when {
+                            moveToolActive -> "Arrastra sobre el lienzo para mover la(s) capa(s) seleccionada(s)."
+                            selectionMode == SelectionMode.POLIGONAL -> "Toca el lienzo para añadir vértices y cierra el contorno."
+                            pixelSelection != null -> "Duplica únicamente el área delimitada. El exterior quedará transparente y el original se conservará."
+                            else -> "Arrastra sobre el lienzo para definir el área que deseas duplicar."
+                        },
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    if (selectionMode != null || pixelSelection != null) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            SelectionSource.values().forEach { source ->
+                                TextButton(onClick = { selectionSource = source }) {
+                                    Text(if (selectionSource == source) "✓ \${source.label}" else source.label)
+                                }
+                            }
+                        }
+                        if (selectionMode == SelectionMode.POLIGONAL) {
+                            TextButton(
+                                enabled = selectionPoints.size >= 3,
+                                onClick = {
+                                    pixelSelection = PixelSelection(SelectionMode.POLIGONAL, selectionPoints)
+                                    selectionMessage = ""
+                                }
+                            ) { Text("Cerrar polígono") }
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                enabled = transformSession == null && pixelSelection != null && document != null,
+                                onClick = {
+                                    val activeDocument = document ?: return@Button
+                                    val selection = pixelSelection ?: return@Button
+                                    runCatching { activeDocument.captureSelection(selection, selectionSource) }
+                                        .onSuccess { captured ->
+                                            val updated = activeDocument.layers.map { it.copy(selected = false) } + captured
+                                            layers.clear()
+                                            layers.addAll(updated)
+                                            selectionPoints = emptyList()
+                                            pixelSelection = null
+                                            selectionMode = null
+                                            moveToolActive = true
+                                            selectionMessage = "Selección duplicada como una capa independiente."
+                                            documentRevision++
+                                        }
+                                        .onFailure { error ->
+                                            selectionMessage = error.message ?: "No se pudo duplicar la selección."
+                                        }
+                                }
+                            ) { Text("Duplicar selección") }
+                            TextButton(
+                                enabled = transformSession == null,
+                                onClick = {
+                                    selectionMode = null
+                                    selectionPoints = emptyList()
+                                    pixelSelection = null
+                                    moveToolActive = false
+                                    selectionMessage = ""
+                                }
+                            ) { Text("Deseleccionar") }
+                        }
+                    }
+                    if (!moveToolActive) {
+                        TextButton(
+                            enabled = transformSession == null && layers.any { it.selected && !it.locked },
+                            onClick = {
+                                selectionMode = null
+                                moveToolActive = true
+                                selectionPoints = emptyList()
+                                pixelSelection = null
+                                selectionMessage = ""
+                            }
+                        ) { Text("Activar herramienta Mover") }
+                    } else {
+                        TextButton(onClick = { moveToolActive = false }) { Text("Salir de Mover") }
+                    }
+                    if (selectionMessage.isNotBlank()) {
+                        Text(selectionMessage, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
+
         Spacer(Modifier.height(8.dp))
         Divider()
         Row(
@@ -437,79 +537,6 @@ private fun EditorHome(
             if (layers.isEmpty()) {
                 Text("Las capas del documento aparecerán aquí.")
             } else {
-                Text("Selección de píxeles", style = MaterialTheme.typography.titleSmall)
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    SelectionMode.values().forEach { mode ->
-                        TextButton(enabled = transformSession == null, onClick = {
-                            selectionMode = if (selectionMode == mode) null else mode
-                            selectionPoints = emptyList()
-                            pixelSelection = null
-                        }) { Text(if (selectionMode == mode) "✓ ${mode.label}" else mode.label) }
-                    }
-                }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    SelectionSource.values().forEach { source ->
-                        TextButton(onClick = { selectionSource = source }) {
-                            Text(if (selectionSource == source) "✓ ${source.label}" else source.label)
-                        }
-                    }
-                    TextButton(enabled = selectionMode == SelectionMode.POLIGONAL && selectionPoints.size >= 3,
-                        onClick = { pixelSelection = PixelSelection(SelectionMode.POLIGONAL, selectionPoints) }) {
-                        Text("Cerrar polígono")
-                    }
-                    TextButton(onClick = { selectionPoints = emptyList(); pixelSelection = null }) {
-                        Text("Quitar selección")
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    TextButton(enabled = transformSession == null, onClick = {
-                        val editorDocument = document ?: return@TextButton
-                        editorDocument.selectAll(true)
-                        layers.clear()
-                        layers.addAll(editorDocument.layers)
-                        documentRevision++
-                    }) {
-                        Text("Seleccionar todas")
-                    }
-                    TextButton(enabled = transformSession == null, onClick = {
-                        val editorDocument = document ?: return@TextButton
-                        editorDocument.selectAll(false)
-                        layers.clear()
-                        layers.addAll(editorDocument.layers)
-                        documentRevision++
-                    }) {
-                        Text("Deseleccionar")
-                    }
-                    TextButton(onClick = {
-                        val editorDocument = document ?: return@TextButton
-                        val selection = pixelSelection
-                        if (selection != null) {
-                            runCatching { editorDocument.captureSelection(selection, selectionSource) }
-                                .onSuccess { captured ->
-                                    val updated = editorDocument.layers.map { it.copy(selected = false) } + captured
-                                    layers.clear()
-                                    layers.addAll(updated)
-                                    pixelSelection = null
-                                    selectionPoints = emptyList()
-                                    selectionMode = null
-                                    documentRevision++
-                                }
-                        } else {
-                            val copies = editorDocument.duplicateSelected()
-                            if (copies.isNotEmpty()) {
-                                layers.clear()
-                                layers.addAll(editorDocument.layers)
-                                documentRevision++
-                            }
-                        }
-                    }, enabled = transformSession == null && (pixelSelection != null || layers.any { it.selected })) {
-                        Text(if (pixelSelection != null) "Capturar selección" else "Duplicar capas")
-                    }
-                }
-
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
