@@ -428,7 +428,7 @@ private fun EditorHome(
                         when {
                             moveToolActive -> "Herramienta Mover"
                             pixelSelection != null -> "Selección lista"
-                            else -> "Herramienta Selección \${selectionMode?.label.orEmpty()}"
+                            else -> "Herramienta Selección ${selectionMode?.label.orEmpty()}"
                         },
                         style = MaterialTheme.typography.titleSmall
                     )
@@ -445,7 +445,7 @@ private fun EditorHome(
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             SelectionSource.values().forEach { source ->
                                 TextButton(onClick = { selectionSource = source }) {
-                                    Text(if (selectionSource == source) "✓ \${source.label}" else source.label)
+                                    Text(if (selectionSource == source) "✓ ${source.label}" else source.label)
                                 }
                             }
                         }
