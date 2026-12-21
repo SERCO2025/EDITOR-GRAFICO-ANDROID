@@ -60,7 +60,7 @@ fun EditorDocument.captureSelection(
     val sourceLayers = when (source) {
         SelectionSource.CAPAS_SELECCIONADAS -> selectedLayers()
         SelectionSource.TODAS_VISIBLES -> layers.filter { it.visible && it.opacity > 0f }
-    }.filter { !it.bitmap.isRecycled }
+    }.filter { it.visible && it.opacity > 0f && !it.bitmap.isRecycled }
 
     require(sourceLayers.isNotEmpty()) {
         if (source == SelectionSource.CAPAS_SELECCIONADAS)
