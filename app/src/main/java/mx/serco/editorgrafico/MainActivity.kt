@@ -298,7 +298,7 @@ private fun EditorHome(
                             zoomScale = nextZoom
                         }
                     }
-                    .pointerInput(documentRevision, bitmap, transformSession, selectionMode, moveToolActive, panToolActive, zoomScale, zoomPanX, zoomPanY) {
+                    .pointerInput(documentRevision, bitmap, transformSession, selectionMode, moveToolActive, panToolActive, zoomScale) {
                         var dragX = 0f
                         var dragY = 0f
                         var dragScale = 1f
@@ -469,7 +469,23 @@ private fun EditorHome(
                     onValueChange = { zoomScale = it },
                     valueRange = 0.25f..8f
                 )
-                Text("Pellizca con dos dedos para acercar o alejar; arrastra con dos dedos para desplazarte.", style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = {
+                    panToolActive = !panToolActive
+                    if (panToolActive) {
+                        selectionMode = null
+                        moveToolActive = false
+                    }
+                }) {
+                    Text(if (panToolActive) "✓ Mano activa" else "Mano: desplazar lienzo")
+                }
+                Text(
+                    if (panToolActive) {
+                        "Arrastra con un dedo para recorrer distintas zonas de la imagen. Pulsa Mano otra vez para salir."
+                    } else {
+                        "Pellizca con dos dedos para acercar o alejar; arrastra con dos dedos para desplazarte. Activa Mano para desplazarte con un dedo."
+                    },
+                    style = MaterialTheme.typography.bodySmall
+                )
             }
         }
 
