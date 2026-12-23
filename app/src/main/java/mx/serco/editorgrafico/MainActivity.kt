@@ -45,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -105,6 +106,8 @@ private fun EditorHome(
     var zoomScale by remember { mutableStateOf(1f) }
     var zoomPanX by remember { mutableStateOf(0f) }
     var zoomPanY by remember { mutableStateOf(0f) }
+    val currentZoomPanX by rememberUpdatedState(zoomPanX)
+    val currentZoomPanY by rememberUpdatedState(zoomPanY)
 
     val imagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -323,8 +326,8 @@ private fun EditorHome(
                                     dragScale = fitScale * zoomScale
                                     val baseOffsetX = (size.width - source.width * fitScale) / 2f
                                     val baseOffsetY = (size.height - source.height * fitScale) / 2f
-                                    imageOffsetX = size.width / 2f + zoomPanX + zoomScale * (baseOffsetX - size.width / 2f)
-                                    imageOffsetY = size.height / 2f + zoomPanY + zoomScale * (baseOffsetY - size.height / 2f)
+                                    imageOffsetX = size.width / 2f + currentZoomPanX + zoomScale * (baseOffsetX - size.width / 2f)
+                                    imageOffsetY = size.height / 2f + currentZoomPanY + zoomScale * (baseOffsetY - size.height / 2f)
                                 }
                                 dragPreviewLayers = null
                                 if (selectionMode != null && selectionMode != SelectionMode.POLIGONAL) {
