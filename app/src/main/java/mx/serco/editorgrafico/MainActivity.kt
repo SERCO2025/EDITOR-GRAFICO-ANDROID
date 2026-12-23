@@ -100,6 +100,7 @@ private fun EditorHome(
     var selectionPoints by remember { mutableStateOf<List<Pair<Float, Float>>>(emptyList()) }
     var pixelSelection by remember { mutableStateOf<PixelSelection?>(null) }
     var moveToolActive by remember { mutableStateOf(false) }
+    var panToolActive by remember { mutableStateOf(false) }
     var selectionMessage by remember { mutableStateOf("") }
     var zoomScale by remember { mutableStateOf(1f) }
     var zoomPanX by remember { mutableStateOf(0f) }
@@ -136,6 +137,7 @@ private fun EditorHome(
                 selectionPoints = emptyList()
                 pixelSelection = null
                 moveToolActive = false
+                panToolActive = false
                 selectionMessage = ""
                 layers.clear()
                 layers.add(
@@ -203,7 +205,7 @@ private fun EditorHome(
                         fileMenuExpanded = false
                         transformSession?.cancel(); transformSession = null; transformPreview = null
                         bitmap = null; layers.clear(); selectionPoints = emptyList(); pixelSelection = null
-                        selectionMode = null; moveToolActive = false; selectionMessage = ""; documentRevision++
+                        selectionMode = null; moveToolActive = false; panToolActive = false; selectionMessage = ""; documentRevision++
                     })
                     DropdownMenuItem(text = { Text("Abrir imagen…") }, onClick = {
                         fileMenuExpanded = false; importAsLayer = false; imagePicker.launch("image/*")
@@ -224,19 +226,19 @@ private fun EditorHome(
                     DropdownMenuItem(enabled = false, text = { Text("Rehacer") }, onClick = { })
                     Divider()
                     DropdownMenuItem(text = { Text("Selección rectangular") }, onClick = {
-                        editMenuExpanded = false; selectionMode = SelectionMode.RECTANGULAR; selectionPoints = emptyList(); pixelSelection = null; moveToolActive = false; selectionMessage = ""
+                        editMenuExpanded = false; selectionMode = SelectionMode.RECTANGULAR; selectionPoints = emptyList(); pixelSelection = null; moveToolActive = false; panToolActive = false; selectionMessage = ""
                     })
                     DropdownMenuItem(text = { Text("Selección elíptica") }, onClick = {
-                        editMenuExpanded = false; selectionMode = SelectionMode.ELIPTICA; selectionPoints = emptyList(); pixelSelection = null; moveToolActive = false; selectionMessage = ""
+                        editMenuExpanded = false; selectionMode = SelectionMode.ELIPTICA; selectionPoints = emptyList(); pixelSelection = null; moveToolActive = false; panToolActive = false; selectionMessage = ""
                     })
                     DropdownMenuItem(text = { Text("Selección libre") }, onClick = {
-                        editMenuExpanded = false; selectionMode = SelectionMode.LIBRE; selectionPoints = emptyList(); pixelSelection = null; moveToolActive = false; selectionMessage = ""
+                        editMenuExpanded = false; selectionMode = SelectionMode.LIBRE; selectionPoints = emptyList(); pixelSelection = null; moveToolActive = false; panToolActive = false; selectionMessage = ""
                     })
                     DropdownMenuItem(text = { Text("Selección poligonal") }, onClick = {
-                        editMenuExpanded = false; selectionMode = SelectionMode.POLIGONAL; selectionPoints = emptyList(); pixelSelection = null; moveToolActive = false; selectionMessage = ""
+                        editMenuExpanded = false; selectionMode = SelectionMode.POLIGONAL; selectionPoints = emptyList(); pixelSelection = null; moveToolActive = false; panToolActive = false; selectionMessage = ""
                     })
                     DropdownMenuItem(text = { Text("Mover") }, enabled = transformSession == null && layers.any { it.selected && !it.locked }, onClick = {
-                        editMenuExpanded = false; selectionMode = null; moveToolActive = true; selectionPoints = emptyList(); pixelSelection = null
+                        editMenuExpanded = false; selectionMode = null; moveToolActive = true; panToolActive = false; selectionPoints = emptyList(); pixelSelection = null
                     })
                     DropdownMenuItem(text = { Text("Duplicar capas") }, enabled = transformSession == null && layers.any { it.selected }, onClick = {
                         editMenuExpanded = false
@@ -296,7 +298,7 @@ private fun EditorHome(
                             zoomScale = nextZoom
                         }
                     }
-                    .pointerInput(documentRevision, bitmap, transformSession, selectionMode, moveToolActive, zoomScale, zoomPanX, zoomPanY) {
+                    .pointerInput(documentRevision, bitmap, transformSession, selectionMode, moveToolActive, panToolActive, zoomScale, zoomPanX, zoomPanY) {
                         var dragX = 0f
                         var dragY = 0f
                         var dragScale = 1f
@@ -333,7 +335,10 @@ private fun EditorHome(
                             },
                             onDrag = { change, dragAmount ->
                                 change.consume()
-                                if (selectionMode != null && selectionMode != SelectionMode.POLIGONAL) {
+                                if (panToolActive) {
+                                    zoomPanX += dragAmount.x
+                                    zoomPanY += dragAmount.y
+                                } else if (selectionMode != null && selectionMode != SelectionMode.POLIGONAL) {
                                     val start = startPoint
                                     val end = documentPoint(change.position.x, change.position.y)
                                     if (start != null && end != null) {
@@ -357,7 +362,9 @@ private fun EditorHome(
                                 }
                             },
                             onDragEnd = {
-                                if (selectionMode != null && selectionMode != SelectionMode.POLIGONAL) {
+                                if (panToolActive) {
+                                    // El desplazamiento del lienzo ya se aplicó durante el arrastre.
+                                } else if (selectionMode != null && selectionMode != SelectionMode.POLIGONAL) {
                                     if (selectionPoints.size >= 2) pixelSelection = PixelSelection(selectionMode!!, selectionPoints)
                                 } else if (selectionMode == null && moveToolActive) {
                                     val activeDocument = document
